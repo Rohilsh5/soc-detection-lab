@@ -1,0 +1,25 @@
+// Detection 3: New account added to local Administrators soon after creation
+// MITRE ATT&CK: T1136.001 (Create Local Account), T1098 (Account Manipulation)
+// Data source: SecurityEvent (4720 = account created, 4732 = member added to local group)
+// Logic: match the new account's SID to the added member's SID, within one hour.
+//        S-1-5-32-544 is the built-in Administrators group on every Windows machine.
+// Tuning: exclude approved provisioning accounts by CreatedBy.
+let lookback = 1d;
+let window = 1h;
+let created =
+    SecurityEvent
+    | where TimeGenerated > ago(lookback)
+    | where EventID == 4720
+    | project CreatedTime = TimeGenerated, Computer, NewAccount = TargetUserName,
+              AccountSid = TargetSid, CreatedBy = SubjectUserName;
+let added =
+    SecurityEvent
+    | where TimeGenerated > ago(lookback)
+    | where EventID == 4732 and TargetSid == "S-1-5-32-544"
+    | project AddedTime = TimeGenerated, Computer, AccountSid = MemberSid,
+              AddedBy = SubjectUserName;
+created
+| join kind=inner added on Computer, AccountSid
+| where AddedTime between (CreatedTime .. (CreatedTime + window))
+| project AddedTime, Computer, NewAccount, CreatedBy, AddedBy, CreatedTime, AccountSid
+| order by AddedTime desc

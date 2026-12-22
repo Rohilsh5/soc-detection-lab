@@ -1,0 +1,33 @@
+// Detection 1: Brute force followed by a successful logon
+// MITRE ATT&CK: T1110 (Brute Force)
+// Data source: SecurityEvent (4625 = failed logon, 4624 = successful logon)
+// Logic: many failures from one IP against one computer, then a success from that IP.
+// Tuning: adjust threshold; exclude known scanners or admin jump hosts.
+let lookback = 1h;
+let window = 10m;
+let threshold = 10;
+let failures =
+    SecurityEvent
+    | where TimeGenerated > ago(lookback)
+    | where EventID == 4625
+    | where isnotempty(IpAddress) and IpAddress !in ("-", "127.0.0.1", "::1")
+    | summarize FailedCount = count(),
+                AccountsTried = make_set(TargetUserName, 20),
+                FirstFailure = min(TimeGenerated),
+                LastFailure = max(TimeGenerated)
+        by IpAddress, Computer, bin(TimeGenerated, window)
+    | where FailedCount >= threshold
+    | project-away TimeGenerated;
+let successes =
+    SecurityEvent
+    | where TimeGenerated > ago(lookback)
+    | where EventID == 4624
+    | where LogonType in (3, 10)
+    | project SuccessTime = TimeGenerated, IpAddress, Computer,
+              SuccessAccount = TargetUserName, LogonType;
+failures
+| join kind=inner successes on IpAddress, Computer
+| where SuccessTime between (FirstFailure .. (LastFailure + window))
+| project SuccessTime, Computer, IpAddress, SuccessAccount, LogonType,
+          FailedCount, AccountsTried, FirstFailure, LastFailure
+| order by SuccessTime desc

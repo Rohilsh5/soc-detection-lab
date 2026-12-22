@@ -1,0 +1,18 @@
+// Detection 2: PowerShell launched with an encoded command
+// MITRE ATT&CK: T1059.001 (PowerShell), T1027 (Obfuscated Files or Information)
+// Data source: Sysmon Event ID 1 (process creation), collected into the Event table
+// Logic: PowerShell accepts shortened flags (-e, -ec, -enc ...), so match any of them
+//        when followed by a long Base64-looking string.
+// Tuning: exclude known management tools by ParentImage.
+let lookback = 1h;
+Event
+| where TimeGenerated > ago(lookback)
+| where Source == "Microsoft-Windows-Sysmon" and EventID == 1
+| extend Image = extract(@'<Data Name="Image">([^<]*)</Data>', 1, EventData),
+         CommandLine = extract(@'<Data Name="CommandLine">([^<]*)</Data>', 1, EventData),
+         ParentImage = extract(@'<Data Name="ParentImage">([^<]*)</Data>', 1, EventData),
+         ProcessUser = extract(@'<Data Name="User">([^<]*)</Data>', 1, EventData)
+| where Image endswith @"\powershell.exe" or Image endswith @"\pwsh.exe"
+| where CommandLine matches regex @"(?i)\s[-/]e(c|n[a-z]*)?\s+[A-Za-z0-9+/=]{20,}"
+| project TimeGenerated, Computer, ProcessUser, ParentImage, Image, CommandLine
+| order by TimeGenerated desc
