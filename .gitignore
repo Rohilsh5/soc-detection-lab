@@ -1,0 +1,9 @@
+.env
+*.pem
+*.key
+*.pfx
+*.iso
+*.ova
+*.vdi
+*.vmdk
+.DS_Store
